@@ -4,3 +4,14 @@ year_from = 2025
 year_to = 2025
 max_level = 2
 registry_version = "учебный справочник от 01.09.2026"
+
+[quality]
+min_share = 0.9
+
+[bonus]
+basis = "Положение о премировании, п. 2.1 (учебный пример)"
+department = "АСУБП"
+level_1 = 60000
+level_2 = 30000
+person_cap = 100000
+fund = 600000

@@ -23,8 +23,49 @@ class Criteria(BaseModel):
         return self
 
 
-def load_criteria(path: Path) -> Criteria:
-    # TOML хранит правила отдельно от кода: период можно менять в файле.
+class Quality(BaseModel):
+    """Требования к качеству сведённой таблицы."""
+
+    model_config = ConfigDict(strict=True)
+    min_share: float = Field(gt=0, le=1)  # доля сопоставленных публикаций
+
+
+class Bonus(BaseModel):
+    """Условия премирования (учебный пример)."""
+
+    model_config = ConfigDict(strict=True, str_strip_whitespace=True)
+    basis: str = Field(min_length=1)  # ссылка на положение о премировании
+    department: str = Field(min_length=1)  # премируемая кафедра
+    level_1: int = Field(gt=0)  # сумма за публикацию уровня У1, руб.
+    level_2: int = Field(gt=0)  # сумма за публикацию уровня У2, руб.
+    person_cap: int = Field(gt=0)  # предел на одного сотрудника, руб.
+    fund: int = Field(gt=0)  # фонд премирования кафедры, руб.
+
+    @model_validator(mode="after")
+    def check_amounts(self) -> "Bonus":
+        if self.level_1 < self.level_2:
+            raise ValueError("сумма за У1 меньше суммы за У2")
+        return self
+
+
+def read_section(path: Path, name: str) -> dict[str, object]:
+    """Читает раздел конфигурационного файла."""
     with path.open("rb") as file:
         data = tomllib.load(file)
-    return Criteria.model_validate(data["criteria"])
+    section: dict[str, object] = data[name]
+    return section
+
+
+def load_criteria(path: Path) -> Criteria:
+    """Читает критерии из файла и проверяет их."""
+    return Criteria.model_validate(read_section(path, "criteria"))
+
+
+def load_quality(path: Path) -> Quality:
+    """Читает требования к качеству данных."""
+    return Quality.model_validate(read_section(path, "quality"))
+
+
+def load_bonus(path: Path) -> Bonus:
+    """Читает условия премирования."""
+    return Bonus.model_validate(read_section(path, "bonus"))
