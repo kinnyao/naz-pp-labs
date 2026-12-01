@@ -2,18 +2,34 @@
 
 import csv
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
 from pydantic import BaseModel, Field, ValidationError
 
+from src.models import Journal, Publication
+from src.normalize import normalize_doi, normalize_issn
+
+logger = logging.getLogger("publications")
+
+
+class CrossrefAuthor(BaseModel):
+    family: str
+    given: str = ""
+
+
+class CrossrefDate(BaseModel):
+    date_parts: list[list[int | None]] = Field(alias="date-parts")
+
 
 class CrossrefWork(BaseModel):
-    # В JSON ключ называется DOI, в коде обращаемся к нему как к doi.
     doi: str = Field(alias="DOI")
     title: list[str] = Field(min_length=1)
     issn: list[str] = Field(default_factory=list, alias="ISSN")
     journal: list[str] = Field(default_factory=list, alias="container-title")
+    authors: list[CrossrefAuthor] = Field(default_factory=list, alias="author")
+    issued: CrossrefDate | None = None
 
 
 def load_items(path: Path) -> list[dict[str, Any]]:
@@ -32,11 +48,8 @@ def check_records(
     rejected: list[tuple[Any, str]] = []
     for raw in records:
         try:
-            # Если запись соответствует схеме, добавляем её в список принятых.
-            work = CrossrefWork.model_validate(raw)
-            accepted.append(work)
+            accepted.append(CrossrefWork.model_validate(raw))
         except ValidationError as error:
-            # Запоминаем первую ошибку этой записи и продолжаем проверять остальные.
             first = error.errors()[0]
             field_name = ".".join(str(p) for p in first["loc"])
             rejected.append((raw.get("DOI"), f"{field_name}: {first['msg']}"))
@@ -44,14 +57,74 @@ def check_records(
 
 
 def save_rejected(rejected: list[tuple[Any, str]], path: Path) -> None:
-    """Записывает перечень отклонённых записей в файл CSV.
-
-    Первая строка файла — заголовок doi,reason; далее по строке
-    на каждую отклонённую запись.
-    """
-    path.parent.mkdir(parents=True, exist_ok=True)
+    """Записывает перечень отклонённых записей в файл CSV."""
     with path.open("w", encoding="utf-8", newline="") as file:
         writer = csv.writer(file)
         writer.writerow(["doi", "reason"])
-        for doi, reason in rejected:
-            writer.writerow([doi, reason])
+        writer.writerows(rejected)
+
+
+def get_year(work: CrossrefWork) -> int | None:
+    """Возвращает год выхода или None."""
+    if work.issued is None or not work.issued.date_parts:
+        return None
+    first = work.issued.date_parts[0]
+    return first[0] if first else None
+
+
+def to_publication(work: CrossrefWork) -> Publication:
+    """Приводит запись Crossref к модели публикации."""
+    issns = [normalize_issn(value) for value in work.issn]
+    return Publication(
+        title=work.title[0],
+        year=get_year(work),
+        doi=normalize_doi(work.doi),
+        journal_title=work.journal[0] if work.journal else None,
+        authors=[f"{a.family} {a.given}".strip() for a in work.authors],
+        issns=[value for value in issns if value is not None],
+    )
+
+
+def check_publications(
+    records: list[dict[str, Any]],
+) -> tuple[list[Publication], list[tuple[Any, str]]]:
+    """Входной контроль и приведение записей к модели публикации."""
+    accepted, rejected = check_records(records)
+    publications: list[Publication] = []
+    for work in accepted:
+        try:
+            publications.append(to_publication(work))
+        except ValueError as error:  # штатная ситуация: запись отклоняется
+            rejected.append((work.doi, str(error)))
+    logger.info("принято: %d, отклонено: %d", len(publications), len(rejected))
+    return publications, rejected
+
+
+def load_registry_rows(path: Path) -> list[str]:
+    """Читает строки справочника без заголовка.
+
+    Отсутствие файла и пустой файл — ошибки: функция вызывает
+    исключения FileNotFoundError и ValueError (п. 3.3 лекции 3).
+    """
+    if not path.exists():
+        raise FileNotFoundError(f"Справочник не найден: {path}")
+    rows = path.read_text(encoding="utf-8-sig").splitlines()[1:]
+    if not rows:
+        raise ValueError(f"справочник пуст: {path}")
+    return rows
+
+
+def load_registry(path: Path) -> dict[str, Journal]:
+    """Строит справочник изданий: ISSN -> издание."""
+    registry: dict[str, Journal] = {}
+    for title, issn_print, issn_online, level in csv.reader(load_registry_rows(path)):
+        journal = Journal(
+            title=title,
+            issn_print=normalize_issn(issn_print),
+            issn_online=normalize_issn(issn_online),
+            level=int(level) if level else None,  # пусто — не указан
+        )
+        for issn in (journal.issn_print, journal.issn_online):
+            if issn is not None:
+                registry[issn] = journal
+    return registry

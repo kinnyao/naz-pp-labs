@@ -2,3 +2,7 @@
 __pycache__/
 .mypy_cache/
 .ruff_cache/
+
+.hypothesis/
+.pytest_cache/
+data/output/check.log
