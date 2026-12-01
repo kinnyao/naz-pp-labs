@@ -100,9 +100,7 @@ def check_models() -> None:
         "Publication: пустое название отклоняется",
     )
     expect_error(
-        lambda: publication(
-            title="Статья", year=1025, doi=None, journal_title=None
-        ),
+        lambda: publication(title="Статья", year=1025, doi=None, journal_title=None),
         "Publication: год 1025 отклоняется",
     )
     first = publication(title="А", year=None, doi=None, journal_title=None)
