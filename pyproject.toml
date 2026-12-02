@@ -2,11 +2,15 @@
 name = "naz-pp-labs"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2,<3", "tzdata", "pandas>=2.2.3,<3.2", "pyarrow", "numpy", "rapidfuzz==3.14.6", "scipy", "duckdb", "pandera[pandas]>=0.24"]
+dependencies = ["pydantic>=2,<3", "tzdata", "pandas>=2.2.3,<3.2", "httpx", "tenacity", "docxtpl", "num2words", "pyarrow", "numpy", "rapidfuzz==3.14.6", "scipy", "duckdb", "pandera[pandas]>=0.24"]
 
 [dependency-groups]
-dev = ["ruff", "mypy", "pytest", "hypothesis", "pandas-stubs", "scipy-stubs"]
+dev = ["ruff", "mypy", "pytest", "hypothesis", "pandas-stubs", "scipy-stubs", "respx"]
 
 [tool.pytest.ini_options]
 testpaths=["tests"]
 pythonpath=["."]
+
+[[tool.mypy.overrides]]
+module = ["docxtpl", "num2words"]
+ignore_missing_imports = true
